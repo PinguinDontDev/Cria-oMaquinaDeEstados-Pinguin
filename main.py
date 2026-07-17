@@ -78,18 +78,19 @@ class StateMachine:
             KICK_IN_PROGRESS = 95  
             SEARCHING = 90
             STABILIZATION = 85
+            ALINGNING = 80
             KICKING = 75           
             WALKING = 60
             POST_GETTING_UP = 40
             IDLE = 0
 
-        # 1. Avalia estabilização (mantém o robô preso ao estado pelo tempo mínimo necessário)
+        # Tempo de marcha
         if self.state == 'idle_march' and (time.time() - self.enter_time) < self.march_duration:
             control_list.append(('idle_march', PRIORITY.STABILIZATION))
         elif self.state == 'idle' and (time.time() - self.enter_time) < self.idle_duration:
             control_list.append(('idle', PRIORITY.STABILIZATION))
 
-        # 2. Condições absolutas de alta prioridade
+        # Primeiro definindo os estados de maior prioridade
         if self._getting_up_condition:
             control_list.append(('getting_up', PRIORITY.GETTING_UP))
 
@@ -102,16 +103,19 @@ class StateMachine:
         if self.state == 'getting_up' and not self._getting_up_condition:
             control_list.append(('idle_march', PRIORITY.POST_GETTING_UP))
 
-        # 3. Lógica de transição sequencial (Substitui os dicionários .get)
+        # Conferindo se estou alinhado
+        if self._aligning_condition:
+            control_list.append(('aligning', PRIORITY.ALINGNING))
+
+        # Caso eu possa chutar, chute
         if self._kick_condition:
             control_list.append(('kicking', PRIORITY.KICKING))
             
-        # 4. Ação padrão de movimentação
+        # Movimento
         if self._walking_condition:
             control_list.append(('walking', PRIORITY.WALKING))
 
-        # 5. Segurança Absoluta (Fallback)
-        # Se nenhuma condição for verdadeira, o robô retorna por padrão para 'idle_march'
+        # Caso nada seja selecionado adicione o idle march (segurança)
         control_list.append(('idle_march', PRIORITY.IDLE))
 
         # SELECIONANDO MAIOR PRIORIDADE DA LISTA
