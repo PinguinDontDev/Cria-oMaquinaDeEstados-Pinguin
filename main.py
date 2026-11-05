@@ -36,6 +36,25 @@ class StateMachine:
 
         self.state_msg = CurrentStateMsg()
 
+        self.gc_state = 'PLAYING' 
+        self.gc_penalty = 0
+
+    def update_game_controller(self, gc_dict):
+        """
+        Recebe o dicionário do JSON lido no tópico /gc/state
+        """
+        if gc_dict and gc_dict.get("connected"):
+            self.gc_state = gc_dict.get("state", "PLAYING")
+            
+            # Atualiza penalidade apenas se o time do robô estiver no jogo
+            me_data = gc_dict.get("me")
+            if me_data is not None:
+                self.gc_penalty = me_data.get("penalty", 0)
+        else:
+            # Em caso de perda de comunicação, assume comportamento normal para não travar em campo
+            self.gc_state = 'PLAYING'
+            self.gc_penalty = 0
+
     def request_state_machine_update(self, ball_position, ball_close, ball_found, fall_state, 
                                      hor_motor_out_of_center, head_kick_check, kick_done):
         """
@@ -115,19 +134,42 @@ class StateMachine:
         if self._walking_condition:
             control_list.append(('walking', PRIORITY.WALKING))
 
-        # Caso nada seja selecionado adicione o idle march (segurança)
-        control_list.append(('idle_march', PRIORITY.IDLE))
+        # Novo fallback rígido e seguro
+        control_list.append(('idle', PRIORITY.IDLE))
+        
+        # Mapeamento do que é permitido executar em cada estado do jogo
+        allowed_behaviors = {
+            'INITIAL': ['getting_up', 'idle'],
+            'READY': ['getting_up', 'idle', 'searching', 'walking', 'aligning'], 
+            'SET': ['getting_up', 'idle'],
+            'PLAYING': ['getting_up', 'idle_march', 'idle', 'searching', 'aligning', 'walking', 'kicking'],
+            'FINISHED': ['getting_up', 'idle'],
+            'PENALIZED': ['getting_up', 'idle']
+        }
+
+        # Penalte -> Oq a gente faz quando ta no penalte???
+        current_gc_state = self.gc_state
+        if self.gc_penalty != 0:
+            current_gc_state = 'PENALIZED'
+
+        # Extrai quais estados a máquina pode assumir agora
+        valid_states = allowed_behaviors.get(current_gc_state, ['getting_up', 'idle'])
+
+        # Filtra a lista de controle mantendo apenas os estados permitidos no momento do jogo
+        filtered_list = [(estado, prio) for estado, prio in control_list if estado in valid_states]
+
+        if not filtered_list:
+            filtered_list.append(('idle', PRIORITY.IDLE))
 
         # SELECIONANDO MAIOR PRIORIDADE DA LISTA
         max_val = -1
         novo_estado = self.state
 
-        for estado, prioridade in control_list:
+        for estado, prioridade in filtered_list:
             if prioridade > max_val:
                 max_val = prioridade
                 novo_estado = estado
-
-        # Executa a transição de estado de forma centralizada
+                
         self.change_state(novo_estado)
 
 
